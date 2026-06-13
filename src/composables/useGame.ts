@@ -11,10 +11,14 @@ export function useGame() {
   const showTruthOrDare = ref(false)
   const currentPlayer = ref<string>('')
 
+  const getActiveTopics = (room: Room): Topic[] => {
+    return room.topics.filter(t => !t.deletedAt)
+  }
+
   const getCurrentTopic = (room: Room): Topic | undefined => {
     if (room.shuffledTopics.length === 0) return undefined
     const topicId = room.shuffledTopics[room.currentTurn % room.shuffledTopics.length]
-    return room.topics.find(t => t.id === topicId)
+    return getActiveTopics(room).find(t => t.id === topicId)
   }
 
   const getCurrentPlayer = (room: Room): string => {
@@ -27,7 +31,8 @@ export function useGame() {
     const room = getRoomById(roomId)
     if (!room || room.status !== 'playing') return null
 
-    const unflippedTopics = room.topics.filter(t => !t.isFlipped)
+    const activeTopics = getActiveTopics(room)
+    const unflippedTopics = activeTopics.filter(t => !t.isFlipped)
     if (unflippedTopics.length === 0) {
       return null
     }
@@ -57,7 +62,8 @@ export function useGame() {
     const room = getRoomById(roomId)
     if (!room) return null
 
-    const unflippedTopics = room.topics.filter(t => !t.isFlipped)
+    const activeTopics = getActiveTopics(room)
+    const unflippedTopics = activeTopics.filter(t => !t.isFlipped)
     
     if (unflippedTopics.length > 0) {
       const randomTopic = getRandomItem(unflippedTopics)
@@ -89,8 +95,9 @@ export function useGame() {
 
     isShuffling.value = true
     
-    room.topics.forEach(t => t.isFlipped = false)
-    const shuffledIds = [...room.topics].sort(() => Math.random() - 0.5).map(t => t.id)
+    const activeTopics = getActiveTopics(room)
+    activeTopics.forEach(t => t.isFlipped = false)
+    const shuffledIds = [...activeTopics].sort(() => Math.random() - 0.5).map(t => t.id)
     room.shuffledTopics = shuffledIds
     room.currentTurn = 0
     
@@ -107,8 +114,9 @@ export function useGame() {
     if (!currentTopic.value) return { flipped: 0, total: 0, percentage: 0 }
     const room = getRoomById(currentTopic.value.roomId)
     if (!room) return { flipped: 0, total: 0, percentage: 0 }
-    const flipped = room.topics.filter(t => t.isFlipped).length
-    const total = room.topics.length
+    const activeTopics = getActiveTopics(room)
+    const flipped = activeTopics.filter(t => t.isFlipped).length
+    const total = activeTopics.length
     return {
       flipped,
       total,

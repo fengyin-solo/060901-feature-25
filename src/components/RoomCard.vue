@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { Room } from '@/types'
 import { useExpire } from '@/composables/useExpire'
+import { useRoom } from '@/composables/useRoom'
 import { getDaysRemaining, formatDate } from '@/utils/helpers'
 
-defineProps<{
+const props = defineProps<{
   room: Room
 }>()
 
@@ -12,6 +14,26 @@ const emit = defineEmits<{
 }>()
 
 const { getExpirationWarning } = useExpire()
+const { recentlyDeletedTopic, restoreTopic, getRecentlyDeletedTopicContent, getActiveTopicsCount } = useRoom()
+
+const hasDeletedTopic = computed(() => 
+  recentlyDeletedTopic.value?.roomId === props.room.id
+)
+
+const deletedTopicContent = computed(() => 
+  hasDeletedTopic.value ? getRecentlyDeletedTopicContent(props.room.id) : null
+)
+
+const activeTopicsCount = computed(() => 
+  getActiveTopicsCount(props.room.id)
+)
+
+const handleRestore = (e: Event) => {
+  e.stopPropagation()
+  if (recentlyDeletedTopic.value) {
+    restoreTopic(recentlyDeletedTopic.value.roomId, recentlyDeletedTopic.value.topicId)
+  }
+}
 
 const statusText = (status: Room['status']) => {
   switch (status) {
@@ -62,7 +84,7 @@ const statusColor = (status: Room['status']) => {
       
       <div class="flex items-center gap-2">
         <span class="text-gray-400">📝</span>
-        <span>{{ room.topics.length }} 个话题</span>
+        <span>{{ activeTopicsCount }} 个话题</span>
       </div>
       
       <div class="flex items-center gap-2">
@@ -101,6 +123,25 @@ const statusColor = (status: Room['status']) => {
         class="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-xs border-2 border-white text-gray-600"
       >
         +{{ room.members.length - 5 }}
+      </div>
+    </div>
+
+    <div 
+      v-if="hasDeletedTopic"
+      class="mt-4 pt-3 border-t border-orange-200 bg-orange-50 -mx-5 -mb-5 px-5 py-3 rounded-b-2xl"
+      @click.stop
+    >
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2 text-sm text-orange-700">
+          <span>🗑️</span>
+          <span class="truncate max-w-[180px]">{{ deletedTopicContent }}</span>
+        </div>
+        <button 
+          class="text-orange-600 font-medium text-sm hover:text-orange-700 transition-colors bg-orange-100 px-3 py-1 rounded-full"
+          @click="handleRestore"
+        >
+          恢复
+        </button>
       </div>
     </div>
   </div>

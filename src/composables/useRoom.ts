@@ -9,13 +9,39 @@ import {
 } from '@/utils/helpers'
 import { AVATAR_EMOJIS } from '@/types'
 
+const UNDO_TIMEOUT = 5000
+
 export function useRoom() {
   const rooms = ref<Room[]>([])
   const currentRoom = ref<Room | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const recentlyDeletedTopic = ref<{ roomId: string; topicId: string } | null>(null)
+  let undoTimer: number | null = null
+
+  const cleanExpiredDeletedTopics = () => {
+    const allRooms = getRooms()
+    const now = new Date().getTime()
+    let hasChanges = false
+
+    allRooms.forEach(room => {
+      const originalLength = room.topics.length
+      room.topics = room.topics.filter(topic => {
+        if (!topic.deletedAt) return true
+        const deletedTime = new Date(topic.deletedAt).getTime()
+        return (now - deletedTime) < UNDO_TIMEOUT
+      })
+      if (room.topics.length !== originalLength) {
+        hasChanges = true
+        saveRoom(room)
+      }
+    })
+
+    return hasChanges
+  }
 
   const loadRooms = () => {
+    cleanExpiredDeletedTopics()
     rooms.value = getRooms()
   }
 
@@ -125,6 +151,57 @@ export function useRoom() {
     const room = getRoomById(roomId)
     if (!room) return false
 
+    const topic = room.topics.find(t => t.id === topicId)
+    if (!topic) return false
+
+    topic.deletedAt = new Date().toISOString()
+    saveRoom(room)
+    
+    if (currentRoom.value?.id === roomId) {
+      currentRoom.value = room
+    }
+    loadRooms()
+
+    recentlyDeletedTopic.value = { roomId, topicId }
+    if (undoTimer) {
+      clearTimeout(undoTimer)
+    }
+    undoTimer = window.setTimeout(() => {
+      permanentlyDeleteTopic(roomId, topicId)
+      recentlyDeletedTopic.value = null
+    }, UNDO_TIMEOUT)
+    
+    return true
+  }
+
+  const restoreTopic = (roomId: string, topicId: string): boolean => {
+    const room = getRoomById(roomId)
+    if (!room) return false
+
+    const topic = room.topics.find(t => t.id === topicId)
+    if (!topic || !topic.deletedAt) return false
+
+    delete topic.deletedAt
+    saveRoom(room)
+    
+    if (currentRoom.value?.id === roomId) {
+      currentRoom.value = room
+    }
+    loadRooms()
+
+    if (undoTimer) {
+      clearTimeout(undoTimer)
+      undoTimer = null
+    }
+    recentlyDeletedTopic.value = null
+    
+    return true
+  }
+
+  const permanentlyDeleteTopic = (roomId: string, topicId: string): boolean => {
+    const room = getRoomById(roomId)
+    if (!room) return false
+
     room.topics = room.topics.filter(t => t.id !== topicId)
     saveRoom(room)
     
@@ -136,16 +213,24 @@ export function useRoom() {
     return true
   }
 
+  const getRecentlyDeletedTopic = () => recentlyDeletedTopic.value
+
+  const getUndoTimeRemaining = (): number => {
+    if (!recentlyDeletedTopic.value || !undoTimer) return 0
+    return UNDO_TIMEOUT
+  }
+
   const startGame = (roomId: string): boolean => {
     const room = getRoomById(roomId)
-    if (!room || room.topics.length < 1) {
+    const activeTopics = room?.topics.filter(t => !t.deletedAt) || []
+    if (!room || activeTopics.length < 1) {
       error.value = '至少需要1个话题才能开始'
       return false
     }
 
     room.status = 'playing'
     room.currentTurn = 0
-    room.shuffledTopics = shuffleArray(room.topics.map(t => t.id))
+    room.shuffledTopics = shuffleArray(activeTopics.map(t => t.id))
     saveRoom(room)
     
     if (currentRoom.value?.id === roomId) {
@@ -202,6 +287,23 @@ export function useRoom() {
     rooms.value.filter(r => r.status !== 'ended')
   )
 
+  const getActiveTopicsCount = (roomId: string): number => {
+    const room = getRoomById(roomId)
+    if (!room) return 0
+    return room.topics.filter(t => !t.deletedAt).length
+  }
+
+  const getRecentlyDeletedTopicContent = (roomId: string): string | null => {
+    const room = getRoomById(roomId)
+    if (!room) return null
+    const deletedTopic = room.topics.find(t => t.deletedAt)
+    return deletedTopic ? deletedTopic.content : null
+  }
+
+  const hasRecentlyDeletedTopic = (roomId: string): boolean => {
+    return recentlyDeletedTopic.value?.roomId === roomId
+  }
+
   onMounted(() => {
     loadRooms()
   })
@@ -212,12 +314,20 @@ export function useRoom() {
     loading,
     error,
     activeRooms,
+    recentlyDeletedTopic,
     loadRooms,
     createRoom,
     joinRoomByCode,
     loadRoom,
     addTopic,
     removeTopic,
+    restoreTopic,
+    permanentlyDeleteTopic,
+    getRecentlyDeletedTopic,
+    getUndoTimeRemaining,
+    getActiveTopicsCount,
+    getRecentlyDeletedTopicContent,
+    hasRecentlyDeletedTopic,
     startGame,
     endGame,
     resetGame,

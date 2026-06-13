@@ -12,7 +12,7 @@ import { copyToClipboard, getDaysRemaining } from '@/utils/helpers'
 
 const route = useRoute()
 const router = useRouter()
-const { loadRoom, currentRoom, addTopic, removeTopic, startGame, error, loadRooms } = useRoom()
+const { loadRoom, currentRoom, addTopic, removeTopic, restoreTopic, startGame, error, loadRooms, recentlyDeletedTopic } = useRoom()
 const { isRoomExpired, getExpirationWarning } = useExpire()
 
 const topicContent = ref('')
@@ -22,19 +22,25 @@ const authorName = ref('')
 const showAddTopic = ref(false)
 const copySuccess = ref(false)
 const selectedTemplate = ref<TopicTemplate | null>(null)
+const showUndoToast = ref(false)
+const undoCountdown = ref(0)
 
 const roomId = computed(() => route.params.id as string)
 
+const activeTopics = computed(() => 
+  currentRoom.value?.topics.filter((t: Topic) => !t.deletedAt) || []
+)
+
 const unflippedTopics = computed(() => 
-  currentRoom.value?.topics.filter((t: Topic) => !t.isFlipped) || []
+  activeTopics.value.filter((t: Topic) => !t.isFlipped)
 )
 
 const flippedTopics = computed(() => 
-  currentRoom.value?.topics.filter((t: Topic) => t.isFlipped) || []
+  activeTopics.value.filter((t: Topic) => t.isFlipped)
 )
 
 const canStartGame = computed(() => 
-  currentRoom.value?.topics.length && currentRoom.value.topics.length >= 1
+  activeTopics.value.length >= 1
 )
 
 const expirationWarning = computed(() => 
@@ -95,8 +101,27 @@ const handleAddTopic = () => {
 }
 
 const handleDeleteTopic = (topicId: string) => {
-  if (confirm('确定要删除这个话题吗？')) {
-    removeTopic(roomId.value, topicId)
+  removeTopic(roomId.value, topicId)
+  showUndoToast.value = true
+  undoCountdown.value = 5
+  const countdownInterval = setInterval(() => {
+    undoCountdown.value--
+    if (undoCountdown.value <= 0) {
+      clearInterval(countdownInterval)
+      showUndoToast.value = false
+    }
+  }, 1000)
+  setTimeout(() => {
+    clearInterval(countdownInterval)
+    showUndoToast.value = false
+  }, 5000)
+}
+
+const handleUndoDelete = () => {
+  if (recentlyDeletedTopic.value) {
+    restoreTopic(recentlyDeletedTopic.value.roomId, recentlyDeletedTopic.value.topicId)
+    showUndoToast.value = false
+    undoCountdown.value = 0
   }
 }
 
@@ -184,7 +209,7 @@ const goToGame = () => {
           
           <div class="text-center md:text-right">
             <div class="text-3xl font-bold text-purple-600">
-              {{ currentRoom.topics.length }}
+              {{ activeTopics.length }}
             </div>
             <div class="text-sm text-gray-500">个话题已投放</div>
           </div>
@@ -388,6 +413,20 @@ const goToGame = () => {
     >
       <span>✓</span>
       <span>邀请码已复制</span>
+    </div>
+
+    <div 
+      v-if="showUndoToast"
+      class="fixed bottom-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white px-6 py-3 rounded-full shadow-lg z-50 flex items-center gap-4"
+    >
+      <span>话题已删除</span>
+      <span class="text-gray-400 text-sm">({{ undoCountdown }}s)</span>
+      <button 
+        class="text-yellow-400 font-medium hover:text-yellow-300 transition-colors"
+        @click="handleUndoDelete"
+      >
+        撤销
+      </button>
     </div>
   </div>
 </template>

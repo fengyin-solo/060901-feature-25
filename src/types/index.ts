@@ -21,6 +21,7 @@ export interface Topic {
   isFlipped: boolean
   createdAt: string
   color: string
+  deletedAt?: string
 }
 
 export interface Member {

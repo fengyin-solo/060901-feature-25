@@ -39,7 +39,8 @@ const currentPlayerName = computed(() => {
 
 const hasUnflippedTopics = computed(() => {
   if (!currentRoom.value) return false
-  return currentRoom.value.topics.some((t: Topic) => !t.isFlipped)
+  const activeTopics = currentRoom.value.topics.filter((t: Topic) => !t.deletedAt)
+  return activeTopics.some((t: Topic) => !t.isFlipped)
 })
 
 onMounted(() => {
